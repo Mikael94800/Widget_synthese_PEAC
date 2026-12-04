@@ -87,6 +87,23 @@
     .class-filter-list .group-title { font-weight: bold; color: #4a5568; padding: 7px 2px 3px; border-top: 1px solid #edf2f7; margin-top: 4px; }
     .hint-text { font-size: 0.65rem; color: #a0aec0; margin-top: 2px; }
 
+    .artist-search{background:#fff;border:1px solid var(--border);border-radius:9px;padding:13px 16px;margin:0 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+    .artist-search-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+    .artist-search-head strong{color:var(--primary);font-size:.92rem}
+    .artist-search-head span{font-size:.75rem;color:#64748b}
+    .artist-search-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .artist-search-controls input{flex:1;min-width:220px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:.9rem;color:var(--text)}
+    .artist-search-controls button{padding:9px 12px;border:1px solid #64748b;border-radius:6px;background:#f8fafc;color:#334155;cursor:pointer}
+    .artist-search-results{margin-top:10px}
+    .artist-search-hint{font-size:.78rem;color:#64748b;padding:4px 0}
+    .artist-result{border-top:1px solid #e2e8f0;padding:10px 2px}
+    .artist-result-title{font-weight:700;color:#1a365d;margin-bottom:6px}
+    .artist-result-meta{font-size:.76rem;color:#64748b;margin-bottom:6px}
+    .artist-school{padding:7px 10px;margin:6px 0;background:#f7fafc;border-left:3px solid #2b6cb0;border-radius:4px}
+    .artist-school strong{color:#243b53}
+    .artist-school ul{margin:5px 0 0;padding-left:19px;font-size:.78rem;color:#475569}
+
+
     .multi-select { min-width: 170px; min-height: 64px; padding: 6px; border:1px solid var(--border); border-radius:6px; background:#fff; font-size:.83rem; }
     .check-filter { position:relative; min-width:190px; flex:1; }
     .check-filter label { display:block; font-size:.7rem; font-weight:bold; color:#718096; text-transform:uppercase; margin-bottom:4px; }
@@ -323,6 +340,16 @@ body.peac-analysis-active #peac-analysis-view{display:block!important}
     <button type="button" class="reset-btn" onclick="resetAllFilters()">↺ Effacer tous les filtres</button>
   </div>
 
+  <section class="artist-search" aria-label="Recherche par artiste">
+    <div class="artist-search-head"><strong>🔎 Rechercher un artiste / partenaire</strong><span>Identifiez les écoles où ses parcours sont attribués pour l’année sélectionnée.</span></div>
+    <div class="artist-search-controls">
+      <input id="artist-search-input" type="search" list="artist-search-options" placeholder="Saisir le nom d’un artiste ou d’un partenaire…" autocomplete="off" oninput="renderArtistSearch()">
+      <datalist id="artist-search-options"></datalist>
+      <button type="button" onclick="clearArtistSearch()">Effacer</button>
+    </div>
+    <div id="artist-search-results" class="artist-search-results" aria-live="polite"><div class="artist-search-hint">Commencez à saisir un nom pour afficher les artistes reconnus.</div></div>
+  </section>
+
   <!-- CARTES KPI -->
   <div class="kpi-grid">
     <div class="kpi-card">
@@ -472,6 +499,7 @@ body.peac-analysis-active #peac-analysis-view{display:block!important}
           if(recid!=null) { parcoursById[String(recid)]={name,disciplines:types}; disciplinesByRef[String(recid)]=types; }
         }
       } catch(e) { console.warn('Table_parcours non disponible',e); }
+      refreshArtistSuggestions();
       populateFilters(ecolesRecords);
       const missingCost=ecolesRecords.filter(r=>hasAssignedCode(r)&&(!Number.isFinite(Number(r.CoutParcours))||r.CoutParcours===null||r.CoutParcours==='')).length;
       document.getElementById("data-status").textContent=`${ecolesRecords.length} lignes ${fullTableFetchOk?"lues directement dans Table_ecoles":"reçues de la vue Grist (lecture complète indisponible)"}${missingCost?` · ${missingCost} parcours avec coût absent ou invalide`:" · coûts numériques contrôlés"}.`;
@@ -715,6 +743,7 @@ body.peac-analysis-active #peac-analysis-view{display:block!important}
         tr.querySelector('button').addEventListener('click',e=>{e.stopPropagation();showDetail(d);}); tbody.appendChild(tr);
       });
       renderPeacGrid();
+      renderArtistSearch();
       if(document.body.classList.contains('peac-analysis-active'))renderPeacAnalysis();
     }
 
@@ -730,6 +759,72 @@ body.peac-analysis-active #peac-analysis-view{display:block!important}
       });
       return [...new Set(values.map(x=>String(x).trim()).filter(Boolean))];
     }
+    function artistNamesForRecord(value){
+      return extractValues(value).map(v=>String(v??'').trim()).filter(Boolean);
+    }
+    function allArtistNames(){
+      const names=new Map();
+      const add=value=>artistNamesForRecord(value).forEach(name=>{
+        const key=normalizeKey(name);
+        if(key&&!names.has(key))names.set(key,name);
+      });
+      (voeuxRecords||[]).forEach(v=>add(v.Partenaire));
+      (parcoursRecords||[]).forEach(p=>add(p.Partenaire));
+      return [...names.values()].sort((a,b)=>a.localeCompare(b,'fr',{sensitivity:'base'}));
+    }
+    function refreshArtistSuggestions(){
+      const list=document.getElementById('artist-search-options');
+      if(!list)return;
+      list.innerHTML=allArtistNames().map(name=>'<option value="'+escapeHtml(name)+'"></option>').join('');
+    }
+    function clearArtistSearch(){
+      const input=document.getElementById('artist-search-input');
+      if(input)input.value='';
+      renderArtistSearch();
+      if(input)input.focus();
+    }
+    function renderArtistSearch(){
+      const input=document.getElementById('artist-search-input'),host=document.getElementById('artist-search-results');
+      if(!input||!host)return;
+      const raw=input.value.trim(),query=normalizeKey(raw);
+      if(!query){
+        host.innerHTML='<div class="artist-search-hint">Commencez à saisir un nom pour afficher les artistes reconnus.</div>';
+        return;
+      }
+      const names=allArtistNames();
+      const matches=names.filter(name=>normalizeKey(name).includes(query));
+      if(!matches.length){
+        host.innerHTML='<div class="artist-search-hint">Aucun artiste ou partenaire reconnu pour « '+escapeHtml(raw)+' ».</div>';
+        return;
+      }
+      const year=String(document.getElementById('filter-annee')?.value||'').trim();
+      const exact=matches.find(name=>normalizeKey(name)===query);
+      const selected=exact?[exact]:matches.slice(0,12);
+      const resultHtml=selected.map(artist=>{
+        const artistKey=normalizeKey(artist),schools=new Map();
+        (ecolesRecords||[]).filter(r=>String(r.AnneeScolaire??'').trim()===year&&hasAssignedCode(r)).forEach(r=>{
+          const code=String(r.CodeParcours??'').trim();
+          const partners=partnersForCodeYear(code,year);
+          if(!partners.some(p=>normalizeKey(p)===artistKey))return;
+          const school=String(r.Ecole||'École non renseignée').trim();
+          const cycle=String(r.Cycle||'Cycle non renseigné').trim();
+          const key=school+'|'+cycle;
+          if(!schools.has(key))schools.set(key,{school,cycle,pathways:new Map()});
+          const group=schools.get(key);
+          if(!group.pathways.has(code))group.pathways.set(code,{name:String(r.NomParcours||pathwayNameForCode(code,year)).trim(),classes:[]});
+          group.pathways.get(code).classes.push({teacher:teacherDisplay(r)||'Enseignant non renseigné',level:extractValues(r.Niveau).join(', ')||'Niveau non renseigné'});
+        });
+        const schoolList=[...schools.values()].sort((a,b)=>a.school.localeCompare(b.school,'fr')||a.cycle.localeCompare(b.cycle,'fr'));
+        const classCount=schoolList.reduce((n,s)=>n+[...s.pathways.values()].reduce((m,p)=>m+p.classes.length,0),0);
+        const schoolMarkup=schoolList.map(s=>{
+          const paths=[...s.pathways.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name,'fr'));
+          return '<div class="artist-school"><strong>'+escapeHtml(s.school)+' — '+escapeHtml(s.cycle)+'</strong><ul>'+paths.map(([code,p])=>'<li><b>'+escapeHtml(p.name)+'</b> (code '+escapeHtml(code)+') : '+p.classes.map(cl=>escapeHtml(cl.teacher)+' — '+escapeHtml(cl.level)).join('; ')+'</li>').join('')+'</ul></div>';
+        }).join('');
+        return '<div class="artist-result"><div class="artist-result-title">'+escapeHtml(artist)+'</div><div class="artist-result-meta">'+schoolList.length+' école(s) · '+classCount+' classe(s) avec un parcours attribué en '+escapeHtml(year||'année non sélectionnée')+'</div>'+(schoolList.length?schoolMarkup:'<div class="artist-search-hint">Aucune école avec un parcours attribué associé à ce partenaire pour cette année.</div>')+'</div>';
+      }).join('');
+      host.innerHTML=(exact?'':('<div class="artist-search-hint">'+matches.length+' nom(s) correspondant(s) — choisissez un nom dans les suggestions ou précisez votre saisie.</div>'))+resultHtml+(matches.length>12&&!exact?'<div class="artist-search-hint">Affichage limité aux 12 premiers résultats : précisez votre recherche.</div>':'');
+    }
+
     function canonicalCulturalField(field){
       const key=normalizeKey(field).replace(/[’']/g,' ');
       if(key.includes('cinema')||key.includes('audiovisuel'))return 'Cinéma / Audiovisuel';
