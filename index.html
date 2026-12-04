@@ -809,18 +809,22 @@ body.peac-analysis-active #peac-analysis-view{display:block!important}
           const school=String(r.Ecole||'École non renseignée').trim();
           const cycle=String(r.Cycle||'Cycle non renseigné').trim();
           const key=school+'|'+cycle;
-          if(!schools.has(key))schools.set(key,{school,cycle,pathways:new Map()});
-          const group=schools.get(key);
-          if(!group.pathways.has(code))group.pathways.set(code,{name:String(r.NomParcours||pathwayNameForCode(code,year)).trim(),classes:[]});
-          group.pathways.get(code).classes.push({teacher:teacherDisplay(r)||'Enseignant non renseigné',level:extractValues(r.Niveau).join(', ')||'Niveau non renseigné'});
+          if(!schools.has(key))schools.set(key,{school,cycle,pathways:new Map(),budget:0});
+          const group=schools.get(key),classBudget=numericCost(r.CoutParcours);
+          group.budget+=classBudget;
+          if(!group.pathways.has(code))group.pathways.set(code,{name:String(r.NomParcours||pathwayNameForCode(code,year)).trim(),classes:[],budget:0});
+          const pathway=group.pathways.get(code);
+          pathway.budget+=classBudget;
+          pathway.classes.push({teacher:teacherDisplay(r)||'Enseignant non renseigné',level:extractValues(r.Niveau).join(', ')||'Niveau non renseigné'});
         });
         const schoolList=[...schools.values()].sort((a,b)=>a.school.localeCompare(b.school,'fr')||a.cycle.localeCompare(b.cycle,'fr'));
         const classCount=schoolList.reduce((n,s)=>n+[...s.pathways.values()].reduce((m,p)=>m+p.classes.length,0),0);
+        const totalBudget=schoolList.reduce((n,s)=>n+s.budget,0),money=value=>numericCost(value).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
         const schoolMarkup=schoolList.map(s=>{
           const paths=[...s.pathways.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name,'fr'));
-          return '<div class="artist-school"><strong>'+escapeHtml(s.school)+' — '+escapeHtml(s.cycle)+'</strong><ul>'+paths.map(([code,p])=>'<li><b>'+escapeHtml(p.name)+'</b> (code '+escapeHtml(code)+') : '+p.classes.map(cl=>escapeHtml(cl.teacher)+' — '+escapeHtml(cl.level)).join('; ')+'</li>').join('')+'</ul></div>';
+          return '<div class="artist-school"><strong>'+escapeHtml(s.school)+' — '+escapeHtml(s.cycle)+'</strong><span style="float:right;font-weight:700;color:#0f766e">'+money(s.budget)+'</span><ul>'+paths.map(([code,p])=>'<li><b>'+escapeHtml(p.name)+'</b> (code '+escapeHtml(code)+') — '+money(p.budget)+' : '+p.classes.map(cl=>escapeHtml(cl.teacher)+' — '+escapeHtml(cl.level)).join('; ')+'</li>').join('')+'</ul></div>';
         }).join('');
-        return '<div class="artist-result"><div class="artist-result-title">'+escapeHtml(artist)+'</div><div class="artist-result-meta">'+schoolList.length+' école(s) · '+classCount+' classe(s) avec un parcours attribué en '+escapeHtml(year||'année non sélectionnée')+'</div>'+(schoolList.length?schoolMarkup:'<div class="artist-search-hint">Aucune école avec un parcours attribué associé à ce partenaire pour cette année.</div>')+'</div>';
+        return '<div class="artist-result"><div class="artist-result-title">'+escapeHtml(artist)+'</div><div class="artist-result-meta">'+schoolList.length+' école(s) · '+classCount+' classe(s) avec un parcours attribué en '+escapeHtml(year||'année non sélectionnée')+' · Budget total : <strong>'+money(totalBudget)+'</strong></div>'+(schoolList.length?schoolMarkup:'<div class="artist-search-hint">Aucune école avec un parcours attribué associé à ce partenaire pour cette année.</div>')+'</div>';
       }).join('');
       host.innerHTML=(exact?'':('<div class="artist-search-hint">'+matches.length+' nom(s) correspondant(s) — choisissez un nom dans les suggestions ou précisez votre saisie.</div>'))+resultHtml+(matches.length>12&&!exact?'<div class="artist-search-hint">Affichage limité aux 12 premiers résultats : précisez votre recherche.</div>':'');
     }
